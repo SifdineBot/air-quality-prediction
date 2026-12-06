@@ -1,6 +1,4 @@
-"""Weather API client (Personne 1 — Elmahdi)."""
-
-import calendar
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
@@ -17,13 +15,21 @@ WEATHER_VARIABLES = [
 
 
 def download_weather_data(year: int) -> Path:
+    yesterday = datetime.now(timezone.utc).date() - timedelta(days=1)
+
+    start_date = date(year, 1, 1)
+    end_date = min(date(year, 12, 31), yesterday)
+
+    if start_date > end_date:
+        raise ValueError("The requested year has no completed UTC days yet.")
+
     url = "https://archive-api.open-meteo.com/v1/archive"
 
     params = {
         "latitude": 51.522530,
         "longitude": -0.154611,
-        "start_date": f"{year}-01-01",
-        "end_date": f"{year}-12-31",
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
         "hourly": ",".join(WEATHER_VARIABLES),
         "timezone": "UTC",
         "temperature_unit": "celsius",
@@ -34,10 +40,12 @@ def download_weather_data(year: int) -> Path:
     project_root = Path(__file__).resolve().parents[1]
     output_dir = project_root / "data" / "raw"
     output_dir.mkdir(parents=True, exist_ok=True)
-
     output_file = output_dir / f"weather_MY1_{year}.json"
 
-    print(f"\nDownloading weather data for {year}...", flush=True)
+    print(
+        f"\nDownloading weather: {start_date} to {end_date}...",
+        flush=True,
+    )
 
     response = requests.get(url, params=params, timeout=(15, 120))
     response.raise_for_status()
@@ -49,7 +57,7 @@ def download_weather_data(year: int) -> Path:
 
     hourly = data.get("hourly", {})
     timestamps = hourly.get("time", [])
-    expected_hours = 8784 if calendar.isleap(year) else 8760
+    expected_hours = ((end_date - start_date).days + 1) * 24
 
     if len(timestamps) != expected_hours:
         raise ValueError(
@@ -60,11 +68,12 @@ def download_weather_data(year: int) -> Path:
         if len(hourly.get(variable, [])) != len(timestamps):
             raise ValueError(f"Missing or incomplete variable: {variable}")
 
-    # Save the original JSON response without transforming its contents.
+    # Preserve the original API response.
     output_file.write_bytes(response.content)
 
     print(f"Saved: {output_file}")
     print(f"Total hourly records: {len(timestamps)}")
+    print(f"Last returned timestamp: {timestamps[-1]} UTC")
 
     for variable in WEATHER_VARIABLES:
         missing = sum(value is None for value in hourly[variable])
@@ -76,3 +85,4 @@ def download_weather_data(year: int) -> Path:
 if __name__ == "__main__":
     for year in (2024, 2025):
         download_weather_data(year)
+        

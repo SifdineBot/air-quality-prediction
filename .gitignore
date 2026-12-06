@@ -26,3 +26,5 @@ machine_learning/models/*
 .idea/
 .DS_Store
 Thumbs.db
+
+logs/

@@ -1,14 +1,12 @@
+import argparse
 import csv
 import math
 import re
+from datetime import datetime
 from pathlib import Path
 
-file_path = (
-    Path(__file__).resolve().parents[1]
-    / "data" / "raw" / "MY1_2025.csv"
-)
 
-columns = {
+COLUMNS = {
     "PM2.5": "PM<sub>2.5</sub> particulate matter (Hourly measured)",
     "PM10": "PM<sub>10</sub> particulate matter (Hourly measured)",
     "NO2": "Nitrogen dioxide",
@@ -17,37 +15,68 @@ columns = {
     "SO2": "Sulphur dioxide",
 }
 
-with file_path.open(encoding="utf-8-sig", newline="") as file:
-    # Skip the four metadata lines before the CSV header.
-    for _ in range(4):
-        next(file)
 
-    reader = csv.DictReader(file)
+def is_measurement(value):
+    try:
+        return math.isfinite(float(value))
+    except (ValueError, TypeError):
+        return False
 
-    for column in columns.values():
-        if column not in (reader.fieldnames or []):
-            raise ValueError(f"Column not found: {column}")
 
-    # Count only rows containing a measurement date.
-    rows = [
-        row for row in reader
-        if re.fullmatch(r"\d{2}-\d{2}-\d{4}", row.get("Date") or "")
-    ]
+def inspect_data(year):
+    file_path = (
+        Path(__file__).resolve().parents[1]
+        / "data" / "raw" / f"MY1_{year}.csv"
+    )
 
-if not rows:
-    raise ValueError("No measurement rows found.")
+    with file_path.open(encoding="utf-8-sig", newline="") as file:
+        for _ in range(4):
+            next(file)
 
-print(f"Total hourly rows: {len(rows)}\n")
+        reader = csv.DictReader(file)
 
-for pollutant, column in columns.items():
-    missing = 0
+        for column in ["Date", "time", *COLUMNS.values()]:
+            if column not in (reader.fieldnames or []):
+                raise ValueError(f"Column not found: {column}")
 
-    for row in rows:
-        try:
-            if not math.isfinite(float(row[column])):
-                missing += 1
-        except (ValueError, TypeError):
-            missing += 1
+        rows = [
+            row for row in reader
+            if re.fullmatch(r"\d{2}-\d{2}-\d{4}", row.get("Date") or "")
+        ]
 
-    percentage = missing / len(rows) * 100
-    print(f"{pollutant}: {missing} missing ({percentage:.1f}%)")
+    if not rows:
+        raise ValueError("No measurement rows found.")
+
+    print(f"File: {file_path.name}")
+    print(f"Total hourly rows: {len(rows)}")
+    print("Latest times below use UK-AIR's GMT hour-ending labels.\n")
+
+    for pollutant, column in COLUMNS.items():
+        valid_rows = [
+            row for row in rows if is_measurement(row[column])
+        ]
+
+        missing = len(rows) - len(valid_rows)
+        percentage = missing / len(rows) * 100
+        print(f"{pollutant}: {missing} missing ({percentage:.1f}%)")
+
+        if valid_rows:
+            latest = max(
+                valid_rows,
+                key=lambda row: (
+                    datetime.strptime(row["Date"], "%d-%m-%Y"),
+                    row["time"],
+                ),
+            )
+            print(f"  Latest available: {latest['Date']} {latest['time']}")
+        else:
+            print("  No numeric measurements available.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Inspect pollution data.")
+    parser.add_argument("--year", type=int, required=True)
+    args = parser.parse_args()
+
+    inspect_data(args.year)
+    

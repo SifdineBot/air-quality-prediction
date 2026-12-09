@@ -17,6 +17,7 @@ data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
+!data/processed/README.md
 machine_learning/models/*
 !machine_learning/models/.gitkeep
 
@@ -28,3 +29,8 @@ machine_learning/models/*
 Thumbs.db
 
 logs/
+
+# Spark
+spark-warehouse/
+metastore_db/
+derby.log

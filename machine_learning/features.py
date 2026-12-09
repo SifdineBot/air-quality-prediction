@@ -89,11 +89,11 @@ def build_features(df: pd.DataFrame, target: str = "pm25", horizon: int = 1,
 
     # Cyclical time features
     for name, val, period in [("hour", ts.dt.hour, 24),
-                              ("dow", ts.dt.dayofweek, 7),
+                              ("dow", ts.dt.day_of_week, 7),
                               ("month", ts.dt.month, 12)]:
         new[f"{name}_sin"] = np.sin(2 * np.pi * val / period)
         new[f"{name}_cos"] = np.cos(2 * np.pi * val / period)
-    new["is_weekend"] = (ts.dt.dayofweek >= 5).astype(int)
+    new["is_weekend"] = (ts.dt.day_of_week >= 5).astype(int)
 
     pol = [c for c in POLLUTANTS if c in df.columns]
     met = [c for c in WEATHER if c in df.columns]

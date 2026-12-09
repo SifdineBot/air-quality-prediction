@@ -19,9 +19,9 @@
 | Membre | Rôle | Périmètre technique | Dossier dédié | Statut actuel |
 | :--- | :--- | :--- | :--- | :--- |
 | **Elmahdi Ammari** | Personne 1 — Data Engineering | Collecte et acquisition des données | `data_collection/` | `[IMPLÉMENTÉ]` (mergé dans `main`) |
-| **Mouatassem Andahmou** | Personne 2 — Big Data Engineering | Traitement distribué PySpark & stockage PostgreSQL | `big_data/` | `[EN COURS]` (branche `feature/big-data-pipeline`) |
-| **Amine Nouali** | Personne 3 — Machine Learning Engineer | EDA, feature engineering, modèles IA & API de prédiction | `machine_learning/` | `[IMPLÉMENTÉ]` (code mergé ; entraînement final `[ATTENDU]` après P2) |
-| **Ayoub Anlouf** | Personne 4 — Frontend & Integration Lead | Dashboard Streamlit, visualisation, alertes, intégration & tests | `dashboard/`, `docs/` | `[IMPLÉMENTÉ]` sur `feat/dashboard` (mock data) ; intégration DB/ML `[ATTENDU — AQ-45/46]` |
+| **Mouatassem Andahmou** | Personne 2 — Big Data Engineering | Traitement distribué PySpark & stockage PostgreSQL | `big_data/`, `scripts/` | `[IMPLÉMENTÉ]` (`run_spark_pipeline.py` exécuté : 17 544 lignes) |
+| **Amine Nouali** | Personne 3 — Machine Learning Engineer | EDA, feature engineering, modèles IA & API de prédiction | `machine_learning/` | `[IMPLÉMENTÉ]` (12 modèles `.joblib` entraînés) |
+| **Ayoub Anlouf** | Personne 4 — Frontend & Integration Lead | Dashboard Streamlit, visualisation, alertes, intégration & tests | `dashboard/`, `tests/`, `docs/` | `[IMPLÉMENTÉ]` (`app.py` intégré + tests 2/2 OK) |
 
 ### 1.2 Objectifs et périmètre fonctionnel (5 piliers)
 
@@ -54,26 +54,34 @@ air-quality-prediction/
 │   ├── inspect_data.py
 │   └── test_collection.py
 ├── big_data/                       # [P2 — Mouatassem Andahmou]
-│   ├── preprocessing.py            # [ATTENDU] Nettoyage et parsing
-│   ├── spark_pipeline.py           # [ATTENDU] Pipeline PySpark distribué
-│   └── database.py                 # [ATTENDU] Schéma PostgreSQL et insertion idempotente
+│   ├── preprocessing.py            # Nettoyage et parsing Pandas (référence)
+│   ├── spark_pipeline.py           # Pipeline PySpark distribué (47 stages)
+│   └── database.py                 # Schéma PostgreSQL (stations, air_quality_hourly)
+├── scripts/                        # [P2 — Mouatassem Andahmou]
+│   ├── run_spark_pipeline.py       # Lance le job PySpark -> Parquet
+│   ├── export_dataset.py           # Exporte Parquet -> air_quality_dataset.csv
+│   ├── load_database.py / verify_database.py
+│   └── compare_spark_pandas.py / compare_spark_filled.py
 ├── machine_learning/               # [P3 — Amine Nouali]
 │   ├── __init__.py
-│   ├── features.py
+│   ├── features.py                 # Feature engineering + alias colonnes P2
 │   ├── eda.py
 │   ├── train.py
 │   ├── evaluate.py
-│   ├── predict.py
-│   ├── models/                     # [ATTENDU après entraînement] best_model_<target>_h<horizon>.joblib
-│   └── reports/                    # [ATTENDU après exécution] eda/, evaluation/, results_<target>_h<horizon>.csv
+│   ├── predict.py                  # predict_pollution() + API FastAPI
+│   ├── models/                     # 12 modèles .joblib (pm25, pm10, no2 × h=1,6,12,24)
+│   └── reports/                    # eda/, evaluation/, results_<target>_h<horizon>.csv
 ├── dashboard/                      # [P4 — Ayoub Anlouf]
 │   ├── app.py
 │   ├── pages/
 │   └── components/
-│       ├── mock_data.py            # Données simulées (remplacé/complété par DB+ML en AQ-45)
+│       ├── data_loader.py          # Charge PostgreSQL ou Parquet/CSV + modèles ML
+│       ├── mock_data.py            # Repli synthétique si données absentes
 │       ├── metrics.py              # Classification AQI US-EPA + moteur d'alertes
 │       ├── charts.py               # Graphiques Plotly (évolution, pics horaires, météo, prévisions)
 │       └── map_view.py             # Carte Folium OpenStreetMap
+├── tests/
+│   └── test_integration.py         # Tests d'intégration bout-en-bout (AQ-46)
 └── docs/
     ├── architecture/
     │   └── interface_contracts.md  # Contrats PostgreSQL & ML définis en S1
@@ -145,16 +153,16 @@ Le pipeline PySpark doit :
 3. Traiter les valeurs manquantes et détecter/traiter les valeurs aberrantes, normaliser les noms de colonnes (`timestamp`, `station` / `station_id`, `pm25`, `pm10`, `no2`, `o3`, `co`, `so2`, `temperature`, `humidity`, `wind_speed`, `wind_direction`, `pressure`, `precipitation`).
 4. Effectuer la jointure pollution + météo et exporter le jeu propre vers **`data/processed/air_quality_clean.csv`** (chemin attendu par défaut par `machine_learning/features.py`).
 
-### 5.2 Stockage relationnel PostgreSQL (`database.py`) `[ATTENDU]`
-Selon `docs/architecture/interface_contracts.md`, trois tables structurent la base :
+### 5.2 Stockage relationnel PostgreSQL (`big_data/database.py`) `[IMPLÉMENTÉ]`
+Dans `big_data/database.py` (évolution du contrat initial), deux tables principales structurent la base :
 
 | Table | Colonnes & Types | Rôle |
 | :--- | :--- | :--- |
-| **`stations`** | `station_id VARCHAR (PK)`, `zone_name VARCHAR`, `latitude FLOAT`, `longitude FLOAT` | Référentiel des sites (ex. `MY1`, `51.522530, -0.154611`) |
-| **`measurements`** | `id SERIAL (PK)`, `station_id VARCHAR (FK)`, `timestamp TIMESTAMP`, `pm25`, `pm10`, `no2`, `o3`, `co`, `so2`, `temperature`, `humidity`, `wind_speed`, `wind_direction`, `pressure`, `precipitation` (`FLOAT`) | Mesures horaires nettoyées et fusionnées |
-| **`predictions`** | `id SERIAL (PK)`, `station_id VARCHAR (FK)`, `target_timestamp TIMESTAMP`, `pm25_pred FLOAT`, `pm10_pred FLOAT`, `no2_pred FLOAT`, `model_name VARCHAR`, `created_at TIMESTAMP` | Prédictions horaire 1h–24h et traçabilité du modèle |
+| **`stations`** | `station_id TEXT (PK)`, `name TEXT`, `latitude DOUBLE PRECISION`, `longitude DOUBLE PRECISION`, `station_type TEXT` | Référentiel des sites (`MY1`, `London Marylebone Road`, `51.5225, -0.1546`, `Urban traffic`) |
+| **`air_quality_hourly`** | `station_id TEXT (FK)`, `timestamp TIMESTAMPTZ`, `PRIMARY KEY (station_id, timestamp)` + `*_ugm3`, `*_ugm3_filled`, `*_ugm3_imputed`, `*_quality_flag`, `*_status` pour 6 polluants + 8 colonnes météo | Mesures horaires nettoyées et fusionnées (index sur `timestamp`) |
 
-- Insertion **idempotente** (sans doublons lors des relances).
+- Chargement idempotent en transaction unique via `load_parquet()` (`DELETE` par station + `execute_values`).
+- Les prédictions sont servies à la volée via `predict_pollution()` (et une table `predictions` peut être ajoutée si archivage souhaité).
 
 ### 5.3 Métriques Big Data observées (`air_quality_dataset.parquet` / `.csv`)
 - **Période couverte :** `2024-01-01 01:00 UTC` à `2026-01-01 00:00 UTC`

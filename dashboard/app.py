@@ -1,111 +1,133 @@
-"""Streamlit dashboard for Urban Air Quality Monitoring & Prediction (Member 4)."""
+"""Streamlit dashboard for Urban Air Quality Monitoring & Prediction (Member 4 — Ayoub)."""
 
 from __future__ import annotations
 
-import folium
-import plotly.express as px
+from datetime import timedelta
+import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
 
+from components.charts import (
+    build_forecast_chart,
+    build_hourly_peak_chart,
+    build_temporal_chart,
+    build_weather_correlation_chart,
+)
+from components.map_view import build_pollution_map
+from components.metrics import (
+    DEFAULT_THRESHOLDS,
+    classify_pm25_aqi,
+    detect_current_alerts,
+    detect_forecast_alerts,
+)
 from components.mock_data import (
+    POLLUTANT_UNITS,
     get_mock_measurements,
     get_mock_predictions,
     get_mock_stations,
 )
 
-THRESHOLDS = {
-    "pm25": 35.0,
-    "pm10": 50.0,
-    "no2": 40.0,
-}
-
-
-def compute_simple_aqi(pm25: float, pm10: float) -> tuple[str, str]:
-    """Return a simplified AQI category and color based on PM2.5/PM10."""
-    if pm25 <= 12 and pm10 <= 25:
-        return "Good", "green"
-    if pm25 <= 35 and pm10 <= 50:
-        return "Moderate", "orange"
-    return "Unhealthy", "red"
-
-
 st.set_page_config(page_title="Urban Air Quality Monitor", layout="wide")
 st.title("Urban Air Quality Monitoring & Prediction")
-st.caption("Starter dashboard running on mock data — ready for PostgreSQL & ML integration.")
+st.caption("London Marylebone Road (MY1) — Currently running on mock data until DB & ML integration (AQ-45).")
 
 stations_df = get_mock_stations()
-measurements_df = get_mock_measurements(hours=72)
+measurements_df = get_mock_measurements(hours=336)
 
 with st.sidebar:
-    st.header("Filters")
-    selected_zone = st.selectbox("Zone", stations_df["zone_name"].tolist())
-    selected_pollutant = st.selectbox("Pollutant", ["pm25", "pm10", "no2", "o3", "co"])
+    st.header("Controls")
+    selected_zone = st.selectbox("Monitoring Zone", stations_df["zone_name"].tolist())
+    selected_pollutant = st.selectbox(
+        "Pollutant",
+        list(POLLUTANT_UNITS.keys()),
+        format_func=lambda p: f"{p.upper()} ({POLLUTANT_UNITS[p]})",
+    )
+    window_hours = st.selectbox("Time Window", [24, 72, 168, 336], index=1, format_func=lambda h: f"Last {h}h")
     horizon_hours = st.slider("Forecast Horizon (hours)", min_value=1, max_value=24, value=12)
+
+    st.divider()
+    st.subheader("Alert Thresholds")
+    thresholds = {
+        "pm25": st.number_input("PM2.5 (µg/m³)", min_value=1.0, value=DEFAULT_THRESHOLDS["pm25"], step=1.0),
+        "pm10": st.number_input("PM10 (µg/m³)", min_value=1.0, value=DEFAULT_THRESHOLDS["pm10"], step=1.0),
+        "no2": st.number_input("NO2 (µg/m³)", min_value=1.0, value=DEFAULT_THRESHOLDS["no2"], step=1.0),
+        "o3": st.number_input("O3 (µg/m³)", min_value=1.0, value=DEFAULT_THRESHOLDS["o3"], step=5.0),
+        "co": st.number_input("CO (mg/m³)", min_value=0.1, value=DEFAULT_THRESHOLDS["co"], step=0.5),
+        "so2": st.number_input("SO2 (µg/m³)", min_value=1.0, value=DEFAULT_THRESHOLDS["so2"], step=1.0),
+    }
 
 station_row = stations_df[stations_df["zone_name"] == selected_zone].iloc[0]
 station_id = station_row["station_id"]
-zone_df = measurements_df[measurements_df["station_id"] == station_id].sort_values("timestamp")
-latest = zone_df.iloc[-1]
 
-aqi_label, _ = compute_simple_aqi(latest["pm25"], latest["pm10"])
+zone_all_df = measurements_df[measurements_df["station_id"] == station_id].sort_values("timestamp")
+cutoff_ts = zone_all_df["timestamp"].max() - timedelta(hours=window_hours)
+zone_df = zone_all_df[zone_all_df["timestamp"] >= cutoff_ts]
+latest = zone_all_df.iloc[-1]
 
-# KPI Row
-col1, col2, col3, col4, col5 = st.columns(5)
-col1.metric("AQI Status", aqi_label)
-col2.metric("PM2.5 (µg/m³)", f"{latest['pm25']:.1f}")
-col3.metric("PM10 (µg/m³)", f"{latest['pm10']:.1f}")
-col4.metric("NO2 (µg/m³)", f"{latest['no2']:.1f}")
-col5.metric("Temp (°C)", f"{latest['temperature']:.1f}")
-
-# Threshold Alerts
-alerts = [
-    f"{poll.upper()} exceeded threshold ({latest[poll]:.1f} > {limit})"
-    for poll, limit in THRESHOLDS.items()
-    if latest[poll] > limit
-]
-if alerts:
-    st.error(f"Alert in **{selected_zone}** at {latest['timestamp']}: " + " | ".join(alerts))
-else:
-    st.success(f"No threshold exceedances currently detected in {selected_zone}.")
-
-# Temporal Chart + Map
-left_col, right_col = st.columns([3, 2])
-
-with left_col:
-    st.subheader(f"{selected_pollutant.upper()} Temporal Evolution — {selected_zone}")
-    fig = px.line(
-        zone_df,
-        x="timestamp",
-        y=selected_pollutant,
-        markers=True,
-        labels={"timestamp": "Time (UTC)", selected_pollutant: selected_pollutant.upper()},
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-with right_col:
-    st.subheader("Monitoring Zones Map")
-    latest_all = measurements_df.sort_values("timestamp").groupby("station_id").last().reset_index()
-    map_df = stations_df.merge(latest_all, on=["station_id", "zone_name"])
-    m = folium.Map(location=[map_df["latitude"].mean(), map_df["longitude"].mean()], zoom_start=12)
-    for _, row in map_df.iterrows():
-        _, color = compute_simple_aqi(row["pm25"], row["pm10"])
-        folium.CircleMarker(
-            location=[row["latitude"], row["longitude"]],
-            radius=10,
-            color=color,
-            fill=True,
-            fill_opacity=0.7,
-            tooltip=f"{row['zone_name']} | PM2.5: {row['pm25']} | PM10: {row['pm10']} | NO2: {row['no2']}",
-        ).add_to(m)
-    st_folium(m, width=None, height=380)
-
-# ML Predictions Section
-st.subheader(f"Forecast ({horizon_hours}h Horizon) — {selected_zone}")
 pred_df = get_mock_predictions(station_id=station_id, horizon_hours=horizon_hours)
-pred_fig = px.line(
-    pred_df,
-    x="target_timestamp",
-    y=["pm25_pred", "pm10_pred", "no2_pred"],
-    labels={"target_timestamp": "Target Time (UTC)", "value": "Predicted Concentration (µg/m³)"},
+current_alerts_df = detect_current_alerts(measurements_df[measurements_df["station_id"] == station_id], thresholds)
+forecast_alerts_df = detect_forecast_alerts(pred_df, selected_zone, thresholds)
+all_alerts_df = pd.concat([current_alerts_df, forecast_alerts_df], ignore_index=True)
+
+# KPI Summary Row
+aqi_label, _ = classify_pm25_aqi(float(latest["pm25"]))
+k1, k2, k3, k4, k5, k6 = st.columns(6)
+k1.metric("AQI Status", aqi_label)
+k2.metric("PM2.5 (µg/m³)", f"{latest['pm25']:.1f}")
+k3.metric("PM10 (µg/m³)", f"{latest['pm10']:.1f}")
+k4.metric("NO2 (µg/m³)", f"{latest['no2']:.1f}")
+k5.metric("O3 (µg/m³)", f"{latest['o3']:.1f}")
+k6.metric("Temp (°C)", f"{latest['temperature']:.1f}")
+
+# Alert Banner (AQ-44)
+if not current_alerts_df.empty:
+    summary = " | ".join(
+        f"{r['pollutant']} ({r['value']} > {r['threshold']} {r['unit']})"
+        for _, r in current_alerts_df.iterrows()
+    )
+    st.error(f"Active Threshold Alert in **{selected_zone}** at {latest['timestamp']}: {summary}")
+else:
+    st.success(f"No current threshold exceedances in {selected_zone} (latest: {latest['timestamp']}).")
+
+# Main Dashboard Tabs
+tab_overview, tab_analysis, tab_forecast = st.tabs(
+    ["Monitoring & Map", "Peak Hours & Weather", "Forecasts & Alerts"]
 )
-st.plotly_chart(pred_fig, use_container_width=True)
+
+with tab_overview:
+    left_col, right_col = st.columns([3, 2])
+    with left_col:
+        fig_temp = build_temporal_chart(
+            zone_df,
+            pollutant=selected_pollutant,
+            zone_name=selected_zone,
+            threshold=thresholds.get(selected_pollutant),
+        )
+        st.plotly_chart(fig_temp, use_container_width=True)
+    with right_col:
+        st.subheader("Station Map")
+        fmap = build_pollution_map(stations_df, measurements_df)
+        st_folium(fmap, width=None, height=400)
+
+with tab_analysis:
+    col_a, col_b = st.columns(2)
+    with col_a:
+        st.plotly_chart(build_hourly_peak_chart(zone_df, selected_pollutant), use_container_width=True)
+    with col_b:
+        weather_var = st.selectbox(
+            "Weather Variable",
+            ["temperature", "humidity", "wind_speed", "pressure", "precipitation"],
+            format_func=lambda w: w.replace("_", " ").title(),
+        )
+        st.plotly_chart(
+            build_weather_correlation_chart(zone_df, selected_pollutant, weather_var),
+            use_container_width=True,
+        )
+
+with tab_forecast:
+    st.plotly_chart(build_forecast_chart(pred_df, selected_zone, thresholds), use_container_width=True)
+    st.subheader("Detected Alerts (Current + Forecast)")
+    if all_alerts_df.empty:
+        st.info("No current or forecasted threshold exceedances for the selected thresholds.")
+    else:
+        st.dataframe(all_alerts_df, use_container_width=True, hide_index=True)

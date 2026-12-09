@@ -15,7 +15,7 @@ def build_pollution_map(stations_df: pd.DataFrame, measurements_df: pd.DataFrame
 
     center_lat = float(map_df["latitude"].mean())
     center_lon = float(map_df["longitude"].mean())
-    fmap = folium.Map(location=[center_lat, center_lon], zoom_start=13, tiles="CartoDB positron")
+    fmap = folium.Map(location=[center_lat, center_lon], zoom_start=13, tiles="OpenStreetMap")
 
     for _, row in map_df.iterrows():
         pm25 = float(row.get("pm25", 0.0) or 0.0)

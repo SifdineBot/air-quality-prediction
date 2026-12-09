@@ -21,3 +21,13 @@ streamlit>=1.31.0
 plotly>=5.18.0
 folium>=0.15.1
 streamlit-folium>=0.18.0
+
+pandas
+numpy
+scikit-learn
+xgboost
+matplotlib
+seaborn
+joblib
+fastapi
+uvicorn

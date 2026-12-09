@@ -20,8 +20,8 @@ try:                                    # works as a package and as a script
 except ImportError:
     from features import MODELS_DIR, build_features, prepare_frame
 
-UNITS = {"pm25": "Âµg/mÂ³", "pm10": "Âµg/mÂ³", "no2": "Âµg/mÂ³", "o3": "Âµg/mÂ³",
-         "so2": "Âµg/mÂ³", "co": "Âµg/mÂ³"}
+UNITS = {"pm25": "µg/m³", "pm10": "µg/m³", "no2": "µg/m³", "o3": "µg/m³",
+         "so2": "µg/m³", "co": "µg/m³"}
 
 # US-EPA PM2.5 breakpoints
 PM25_LEVELS = [(12.0, "Good"), (35.4, "Moderate"), (55.4, "Unhealthy for sensitive groups"),

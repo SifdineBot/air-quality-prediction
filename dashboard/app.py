@@ -20,19 +20,17 @@ from components.metrics import (
     detect_current_alerts,
     detect_forecast_alerts,
 )
-from components.mock_data import (
-    POLLUTANT_UNITS,
-    get_mock_measurements,
-    get_mock_predictions,
-    get_mock_stations,
+from components.data_loader import (
+    load_ml_predictions,
+    load_stations_and_measurements,
 )
+from components.mock_data import POLLUTANT_UNITS
 
 st.set_page_config(page_title="Urban Air Quality Monitor", layout="wide")
 st.title("Urban Air Quality Monitoring & Prediction")
-st.caption("London Marylebone Road (MY1) — Currently running on mock data until DB & ML integration (AQ-45).")
 
-stations_df = get_mock_stations()
-measurements_df = get_mock_measurements(hours=336)
+stations_df, measurements_df, data_source_label = load_stations_and_measurements(tail_hours=720)
+st.caption(f"London Marylebone Road (MY1) — Data source: **{data_source_label}**")
 
 with st.sidebar:
     st.header("Controls")
@@ -64,20 +62,23 @@ cutoff_ts = zone_all_df["timestamp"].max() - timedelta(hours=window_hours)
 zone_df = zone_all_df[zone_all_df["timestamp"] >= cutoff_ts]
 latest = zone_all_df.iloc[-1]
 
-pred_df = get_mock_predictions(station_id=station_id, horizon_hours=horizon_hours)
+pred_df, forecast_source_label, model_info = load_ml_predictions(
+    zone_all_df, station_id=station_id, horizon_hours=horizon_hours
+)
 current_alerts_df = detect_current_alerts(measurements_df[measurements_df["station_id"] == station_id], thresholds)
 forecast_alerts_df = detect_forecast_alerts(pred_df, selected_zone, thresholds)
 all_alerts_df = pd.concat([current_alerts_df, forecast_alerts_df], ignore_index=True)
 
 # KPI Summary Row
-aqi_label, _ = classify_pm25_aqi(float(latest["pm25"]))
+pm25_val = float(latest["pm25"]) if pd.notna(latest.get("pm25")) else 0.0
+aqi_label, _ = classify_pm25_aqi(pm25_val)
 k1, k2, k3, k4, k5, k6 = st.columns(6)
 k1.metric("AQI Status", aqi_label)
-k2.metric("PM2.5 (µg/m³)", f"{latest['pm25']:.1f}")
-k3.metric("PM10 (µg/m³)", f"{latest['pm10']:.1f}")
-k4.metric("NO2 (µg/m³)", f"{latest['no2']:.1f}")
-k5.metric("O3 (µg/m³)", f"{latest['o3']:.1f}")
-k6.metric("Temp (°C)", f"{latest['temperature']:.1f}")
+k2.metric("PM2.5 (µg/m³)", f"{latest['pm25']:.1f}" if pd.notna(latest.get("pm25")) else "N/A")
+k3.metric("PM10 (µg/m³)", f"{latest['pm10']:.1f}" if pd.notna(latest.get("pm10")) else "N/A")
+k4.metric("NO2 (µg/m³)", f"{latest['no2']:.1f}" if pd.notna(latest.get("no2")) else "N/A")
+k5.metric("O3 (µg/m³)", f"{latest['o3']:.1f}" if pd.notna(latest.get("o3")) else "N/A")
+k6.metric("Temp (°C)", f"{latest['temperature']:.1f}" if pd.notna(latest.get("temperature")) else "N/A")
 
 # Alert Banner (AQ-44)
 if not current_alerts_df.empty:
@@ -125,6 +126,9 @@ with tab_analysis:
         )
 
 with tab_forecast:
+    st.caption(f"Forecast source: **{forecast_source_label}**")
+    if model_info:
+        st.caption("Active models: " + " | ".join(f"`{k}`: {v}" for k, v in model_info.items()))
     st.plotly_chart(build_forecast_chart(pred_df, selected_zone, thresholds), use_container_width=True)
     st.subheader("Detected Alerts (Current + Forecast)")
     if all_alerts_df.empty:

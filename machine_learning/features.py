@@ -6,7 +6,9 @@ import pandas as pd
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA_PATH = ROOT / "data" / "processed" / "air_quality_clean.csv"
+_CLEAN_CSV = ROOT / "data" / "processed" / "air_quality_clean.csv"
+_DATASET_CSV = ROOT / "data" / "processed" / "air_quality_dataset.csv"
+DATA_PATH = _CLEAN_CSV if _CLEAN_CSV.exists() else _DATASET_CSV
 MODELS_DIR = Path(__file__).resolve().parent / "models"
 REPORTS_DIR = Path(__file__).resolve().parent / "reports"
 
@@ -16,14 +18,19 @@ WEATHER = ["temperature", "humidity", "wind_speed", "wind_direction",
 
 # Rename common column variants to the standard names above.
 ALIASES = {
-    "pm2_5": "pm25", "pm2.5": "pm25", "pm_25": "pm25",
+    "pm2_5": "pm25", "pm2.5": "pm25", "pm_25": "pm25", "pm25_ugm3_filled": "pm25",
+    "pm10_ugm3_filled": "pm10", "no2_ugm3_filled": "no2", "o3_ugm3_filled": "o3",
+    "co_ugm3_filled": "co", "so2_ugm3_filled": "so2",
     "nitrogen_dioxide": "no2", "ozone": "o3",
     "carbon_monoxide": "co", "sulphur_dioxide": "so2", "sulfur_dioxide": "so2",
-    "temperature_2m": "temperature", "relative_humidity_2m": "humidity",
-    "wind_speed_10m": "wind_speed", "wind_direction_10m": "wind_direction",
-    "surface_pressure": "pressure",
+    "temperature_2m": "temperature", "temperature_c": "temperature",
+    "relative_humidity_2m": "humidity", "humidity_pct": "humidity",
+    "wind_speed_10m": "wind_speed", "wind_speed_ms": "wind_speed",
+    "wind_direction_10m": "wind_direction", "wind_direction_deg": "wind_direction",
+    "surface_pressure": "pressure", "pressure_hpa": "pressure",
+    "precipitation_mm": "precipitation",
     "datetime": "timestamp", "date": "timestamp", "time": "timestamp",
-    "city": "station", "location": "station",
+    "city": "station", "location": "station", "station_id": "station",
 }
 
 LAGS = [1, 2, 3, 6, 12, 24]
@@ -34,6 +41,7 @@ def prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df.columns = [c.strip().lower().replace(" ", "_") for c in df.columns]
     df = df.rename(columns={k: v for k, v in ALIASES.items() if k in df.columns})
+    df = df.loc[:, ~df.columns.duplicated()]
     if "timestamp" not in df.columns:
         raise ValueError("Dataset needs a time column (timestamp/datetime/date/time).")
     if "station" not in df.columns:

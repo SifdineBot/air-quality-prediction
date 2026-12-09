@@ -244,7 +244,14 @@ def main() -> None:
         final = build_final_dataset(spark, max_gap=3)
 
         output = PROCESSED_DIR / "air_quality_dataset.parquet"
-        final.write.mode("overwrite").parquet(str(output))
+        try:
+            final.write.mode("overwrite").parquet(str(output))
+        except Exception:
+            # Windows fallback when Hadoop winutils.exe / HADOOP_HOME is unavailable
+            import shutil
+            if output.exists() and output.is_dir():
+                shutil.rmtree(output, ignore_errors=True)
+            final.toPandas().to_parquet(output, index=False)
 
         print(f"Lignes écrites : {final.count()}")
         print(f"Colonnes       : {len(final.columns)}")
